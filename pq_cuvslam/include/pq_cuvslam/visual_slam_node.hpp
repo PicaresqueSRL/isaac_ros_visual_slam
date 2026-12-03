@@ -477,6 +477,10 @@ private:
 
   // Visualization for map and "loop closure"
   rclcpp::Publisher<PointCloud2Type>::SharedPtr vis_landmarks_pub_;
+  // Landmarks of the odometry accumulated over the run, in the frame of the odometry and of the
+  // guarded odometry (LandmarkMap).
+  rclcpp::Publisher<PointCloud2Type>::SharedPtr vis_odometry_landmarks_pub_;
+  rclcpp::Publisher<PointCloud2Type>::SharedPtr vis_guarded_landmarks_pub_;
   rclcpp::Publisher<PointCloud2Type>::SharedPtr vis_loop_closure_pub_;
   rclcpp::Publisher<PoseArrayType>::SharedPtr vis_posegraph_nodes_pub_;
   rclcpp::Publisher<MarkerType>::SharedPtr vis_posegraph_edges_pub_;

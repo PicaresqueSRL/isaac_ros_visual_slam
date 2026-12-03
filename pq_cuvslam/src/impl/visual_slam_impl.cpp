@@ -42,6 +42,7 @@
 #include "opencv2/imgproc.hpp"
 #include "pq_cuvslam/impl/visual_slam_impl.hpp"
 #include "sensor_msgs/image_encodings.hpp"
+#include "sensor_msgs/point_cloud2_iterator.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace
@@ -703,6 +704,66 @@ void VisualSlamNode::VisualSlamImpl::ExitVisualizationHelpers()
 #endif
 }
 
+namespace
+{
+
+PointCloud2Type ToCloud(
+  const std::vector<tf2::Vector3> & points, const std::string & frame_id,
+  const rclcpp::Time & stamp)
+{
+  PointCloud2Type cloud;
+  cloud.header.frame_id = frame_id;
+  cloud.header.stamp = stamp;
+  cloud.height = 1;
+  cloud.is_bigendian = false;
+  cloud.is_dense = true;
+  sensor_msgs::PointCloud2Modifier modifier(cloud);
+  modifier.setPointCloud2FieldsByString(1, "xyz");
+  modifier.resize(points.size());
+  sensor_msgs::PointCloud2Iterator<float> x(cloud, "x"), y(cloud, "y"), z(cloud, "z");
+  for (const auto & p : points) {
+    *x = static_cast<float>(p.x());
+    *y = static_cast<float>(p.y());
+    *z = static_cast<float>(p.z());
+    ++x, ++y, ++z;
+  }
+  return cloud;
+}
+
+}  // namespace
+
+void VisualSlamNode::VisualSlamImpl::UpdateLandmarkMaps(
+  const std::vector<std::pair<uint64_t, tf2::Vector3>> & landmarks,
+  const std::optional<tf2::Transform> & odom_pose, const HealthOutput & health_out,
+  const rclcpp::Time & stamp)
+{
+  if (!landmarks.empty()) {
+    // Base frame -> odom frame with the pose of each trajectory in this frame. Guarded: only
+    // the frames the health check accepted.
+    if (odom_pose) {
+      odometry_landmarks.Add(landmarks, *odom_pose);
+    }
+    const bool accepted = health_out.state == HealthState::OK ||
+      health_out.state == HealthState::DEGRADED;
+    if (accepted && health_out.guarded_pose) {
+      guarded_landmarks.Add(landmarks, *health_out.guarded_pose);
+    }
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (now - landmarks_published < std::chrono::seconds(1)) {
+    return;
+  }
+  landmarks_published = now;
+  if (HasSubscribers(node.vis_odometry_landmarks_pub_)) {
+    node.vis_odometry_landmarks_pub_->publish(
+      ToCloud(odometry_landmarks.Points(), node.odom_frame_, stamp));
+  }
+  if (HasSubscribers(node.vis_guarded_landmarks_pub_)) {
+    node.vis_guarded_landmarks_pub_->publish(
+      ToCloud(guarded_landmarks.Points(), node.odom_frame_, stamp));
+  }
+}
+
 bool VisualSlamNode::VisualSlamImpl::ResetTracker(int64_t stamp_ns, const std::string & reason)
 {
   if (!tracker_rig) {
@@ -719,6 +780,8 @@ bool VisualSlamNode::VisualSlamImpl::ResetTracker(int64_t stamp_ns, const std::s
   const double ms = std::chrono::duration<double, std::milli>(
     std::chrono::steady_clock::now() - t0).count();
   health.OnTrackerReset(stamp_ns);
+  odometry_landmarks.NewTracker();
+  guarded_landmarks.NewTracker();
   ++tracker_resets;
   char text[160];
   std::snprintf(
@@ -1554,9 +1617,20 @@ void VisualSlamNode::VisualSlamImpl::UpdatePose(
   HealthInput health_in;
   health_in.stamp_ns = latest_ts;
   health_in.pose = output_odom_pose;
+  // Landmarks of this frame in the base frame: cuVSLAM gives them in the rig frame (exportTracks
+  // in track_online_*.cpp: rig_from_world * point), not in the world frame its API documents.
+  std::vector<std::pair<uint64_t, tf2::Vector3>> frame_landmarks;
   if (vo_success && (node.enable_landmarks_view_ || node.enable_localization_n_mapping_)) {
     try {
-      health_in.landmarks = cuvslam_odometry->GetLastLandmarks().size();
+      const auto landmarks = cuvslam_odometry->GetLastLandmarks();
+      health_in.landmarks = landmarks.size();
+      if (node.enable_landmarks_view_) {
+        frame_landmarks.reserve(landmarks.size());
+        for (const auto & l : landmarks) {
+          frame_landmarks.emplace_back(
+            l.id, canonical_pose_cuvslam * tf2::Vector3(l.coords[0], l.coords[1], l.coords[2]));
+        }
+      }
     } catch (const std::exception &) {
     }
   }
@@ -1581,6 +1655,9 @@ void VisualSlamNode::VisualSlamImpl::UpdatePose(
     odom.child_frame_id = node.base_frame_;
     tf2::toMsg(*health_out.guarded_pose, odom.pose.pose);
     node.tracking_odometry_guarded_pub_->publish(odom);
+  }
+  if (node.enable_landmarks_view_) {
+    UpdateLandmarkMaps(frame_landmarks, output_odom_pose, health_out, timestamp_output);
   }
 
   ReportFrame(latest_ts, vo_success, output_odom_pose, output_slam_pose,
