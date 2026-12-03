@@ -56,11 +56,12 @@ except ImportError:   # console outside the pq_cuvslam image: no SLAM diagnostic
     FrameDiagnostics = SlamEvent = None
 
 ODOM_RE = re.compile(r'^(/cam[12]_vio)?/visual_slam/tracking/odometry(_guarded|_fused)?$')
-LANDMARKS_RE = re.compile(r'visual_slam/vis/landmarks_cloud$')
+# SLAM map of cuVSLAM, landmarks of the odometry and of the guarded odometry (pq_cuvslam)
+LANDMARKS_RE = re.compile(r'visual_slam/vis/(odometry_|guarded_)?landmarks_cloud$')
 LATEST_QOS = QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST,
                         reliability=ReliabilityPolicy.BEST_EFFORT)
 LANDMARK_CELL_M = 0.05       # 3D grid of the landmarks sent to the page
-LANDMARK_MAX = 60000
+LANDMARK_MAX = 150000       # above: evenly thinned (the whole cloud stays visible)
 EVENT_NAMES = {1: 'tracking lost', 2: 'tracking recovered', 3: 'loop closure', 4: 'configured',
                5: 'tracker initialized', 6: 'pose rejected', 7: 'pose accepted',
                8: 'tracker reset', 9: 'camera switch', 10: 'VIO initialized'}
@@ -333,7 +334,9 @@ class Slam:
         cells = np.unique(np.floor(xyz / LANDMARK_CELL_M).astype(np.int64), axis=0)
         # int16 cell indices (+-1600 m at 5 cm), little-endian, base64: about 8 bytes per point
         # instead of 20-25 as JSON text (the page may be behind an ssh tunnel).
-        cells = cells[(np.abs(cells) < 32767).all(axis=1)][:LANDMARK_MAX]
+        cells = cells[(np.abs(cells) < 32767).all(axis=1)]
+        if len(cells) > LANDMARK_MAX:
+            cells = cells[np.linspace(0, len(cells) - 1, LANDMARK_MAX).astype(np.int64)]
         packed = base64.b64encode(cells.astype('<i2').tobytes()).decode()
         with self.lock:
             number = self.landmarks.get(topic, (0, None))[0] + 1

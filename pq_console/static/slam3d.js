@@ -128,7 +128,7 @@ function setCloud(topic, index, l) {
   const mat = new THREE.PointsMaterial({ color: LANDMARK_COLORS[index % LANDMARK_COLORS.length], size: 0.05,
     sizeAttenuation: true, transparent: true, opacity: 0.8 });
   const points = new THREE.Points(geo, mat);
-  points.visible = $('view-landmarks').checked;
+  points.visible = cloudVisible(topic);
   scene.add(points);
   clouds[topic] = { points, number: l.number };
 }
@@ -145,9 +145,22 @@ function setLoops(list) {
   scene.add(loops);
 }
 
-// The trajectory followed by the view: fused, else guarded, else the first one.
+// Visibility chosen in the page (app.js: legend checkboxes, landmarks menu).
+const trackVisible = (topic) => !window.slamView || window.slamView.trackVisible(topic);
+const cloudVisible = (topic) => !window.slamView || window.slamView.cloudVisible(topic);
+
+function applyVisibility() {
+  for (const [topic, t] of Object.entries(tracks)) {
+    t.line.visible = trackVisible(topic);
+    t.marker.visible = t.line.visible && t.count > 0;
+  }
+  for (const [topic, c] of Object.entries(clouds)) c.points.visible = cloudVisible(topic);
+}
+
+// The trajectory followed by the view (among the visible ones): fused, else guarded, else the
+// first one.
 function main() {
-  const names = Object.keys(tracks).filter((t) => tracks[t].count);
+  const names = Object.keys(tracks).filter((t) => tracks[t].count && trackVisible(t));
   return names.find((t) => t.endsWith('odometry_fused')) || names.find((t) => t.endsWith('odometry_guarded')) || names[0];
 }
 
@@ -158,8 +171,8 @@ function lastPosition() {
 
 function bounds() {
   const box = new THREE.Box3();
-  for (const t of Object.values(tracks)) if (t.count) box.expandByObject(t.line);
-  if (box.isEmpty()) for (const c of Object.values(clouds)) box.expandByObject(c.points);
+  for (const [topic, t] of Object.entries(tracks)) if (t.count && trackVisible(topic)) box.expandByObject(t.line);
+  if (box.isEmpty()) for (const [topic, c] of Object.entries(clouds)) if (cloudVisible(topic)) box.expandByObject(c.points);
   return box;
 }
 
@@ -186,6 +199,7 @@ function fit() {
 window.slam3d = {
   available: true,
   reset() { if (renderer) { clear(); generation = null; } },
+  applyVisibility() { if (renderer) applyVisibility(); },
   update(slam, text) {
     if (!renderer && !init()) return;
     status(text || '');
@@ -196,6 +210,7 @@ window.slam3d = {
       append(t, pts.slice(t.count));
     });
     Object.entries(slam.landmarks || {}).forEach(([topic, l], i) => setCloud(topic, i, l));
+    applyVisibility();
     setLoops(slam.loop_closures || []);
     const now = lastPosition();
     if (!fitted && now) { fitted = true; orbit.target.copy(now); setView(view); }
@@ -211,4 +226,3 @@ window.slam3d = {
 $('view-3d').onclick = () => window.slam3d.available && renderer && setView('3d');
 $('view-top').onclick = () => window.slam3d.available && renderer && setView('top');
 $('view-fit').onclick = () => renderer && fit();
-$('view-landmarks').onchange = () => { for (const c of Object.values(clouds)) c.points.visible = $('view-landmarks').checked; };

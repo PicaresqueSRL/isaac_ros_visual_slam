@@ -14,6 +14,18 @@ let tab = 'bags';
 let state = null;
 let topics = { nodes: [], topics: [] };
 let slam = { generation: null, paths: {}, since: {}, landmarks: {} };
+// What the SLAM view draws (kept in the browser): hidden trajectories (topics) and the landmarks
+// shown: guarded / odometry (landmarks tracked by the odometry, in the frame of that trajectory),
+// map (SLAM map of cuVSLAM) or none.
+const slamView = window.slamView = {
+  hidden: new Set(load('slam.hidden', [])),
+  landmarks: load('slam.landmarks', 'guarded'),
+  trackVisible(topic) { return !this.hidden.has(topic); },
+  cloudKind(topic) {
+    return topic.endsWith('/guarded_landmarks_cloud') ? 'guarded' : topic.endsWith('/odometry_landmarks_cloud') ? 'odometry' : 'map';
+  },
+  cloudVisible(topic) { return this.cloudKind(topic) === this.landmarks; },
+};
 let bag = null;           // content of the loaded bag (/api/bag)
 let lastJobState = null;
 
@@ -486,17 +498,42 @@ async function refreshSlam() {
 }
 
 function renderLegend() {
+  // Trajectories: the checkbox shows or hides each one.
   const items = Object.entries(slam.paths).filter(([, p]) => p.length).map(([topic, p], i) => {
     let len = 0;
     for (let k = 1; k < p.length; k++) len += Math.hypot(p[k][1] - p[k - 1][1], p[k][2] - p[k - 1][2], p[k][3] - p[k - 1][3]);
-    return `<span style="--c:${COLORS[i % COLORS.length]}">${esc(topic)} · ${len.toFixed(1)} m</span>`;
+    return `<label><input type="checkbox" data-track="${esc(topic)}" ${slamView.trackVisible(topic) ? 'checked' : ''}><span style="--c:${COLORS[i % COLORS.length]}">${esc(topic)} · ${len.toFixed(1)} m</span></label>`;
   });
-  for (const [topic, l] of Object.entries(slam.landmarks)) {
-    items.push(`<span style="--c:#7c8796">${esc(topic.replace('/vis/landmarks_cloud', ''))} landmarks · ${l.xyz.length / 3}</span>`);
+  const clouds = Object.entries(slam.landmarks);
+  for (const [topic, l] of clouds.filter(([t]) => slamView.cloudVisible(t))) {
+    const name = topic.replace(/\/vis\/(odometry_|guarded_)?landmarks_cloud$/, '');
+    items.push(`<span style="--c:#7c8796">${esc(name)} ${slamView.cloudKind(topic) === 'map' ? 'SLAM map' : slamView.cloudKind(topic)} landmarks · ${l.xyz.length / 3}</span>`);
+  }
+  if (clouds.length && slamView.landmarks !== 'none' && !clouds.some(([t]) => slamView.cloudVisible(t))) {
+    items.push(`<span class="muted">no ${esc(slamView.landmarks)} landmarks from this SLAM</span>`);
   }
   if ((slam.loop_closures || []).length) items.push(`<span style="--c:#ffc800">loop closures · ${slam.loop_closures.length}</span>`);
   $('legend').innerHTML = items.join('');
 }
+// Show or hide trajectories and landmarks without waiting for the next refresh.
+function applySlamView() {
+  if (window.slam3d && window.slam3d.available && window.slam3d.applyVisibility) window.slam3d.applyVisibility();
+  else drawTrajectory();
+  renderLegend();
+}
+$('legend').addEventListener('change', (e) => {
+  const topic = e.target.dataset && e.target.dataset.track;
+  if (!topic) return;
+  if (e.target.checked) slamView.hidden.delete(topic); else slamView.hidden.add(topic);
+  save('slam.hidden', [...slamView.hidden]);
+  applySlamView();
+});
+$('view-landmarks').value = slamView.landmarks;
+$('view-landmarks').onchange = () => {
+  slamView.landmarks = $('view-landmarks').value;
+  save('slam.landmarks', slamView.landmarks);
+  applySlamView();
+};
 // Reload: draw the SLAM again from the data the console holds (the data is kept).
 $('slam-reset').onclick = () => {
   slam = { generation: null, paths: {}, since: {}, landmarks: {} };
@@ -516,14 +553,14 @@ function drawTrajectory() {
   const ctx = cv.getContext('2d');
   const W = cv.width, H = cv.height;
   ctx.clearRect(0, 0, W, H);
-  const entries = Object.entries(slam.paths).filter(([, p]) => p.length);
-  const clouds = Object.entries(slam.landmarks).filter(([, l]) => l.xyz.length);
+  const entries = Object.entries(slam.paths).filter(([, p]) => p.length)
+    .map(([topic, p], i) => [topic, p, COLORS[i % COLORS.length]]).filter(([topic]) => slamView.trackVisible(topic));
+  const clouds = Object.entries(slam.landmarks).filter(([topic, l]) => l.xyz.length && slamView.cloudVisible(topic));
   const css = getComputedStyle(document.body);
   if (!entries.length && !clouds.length) {
     ctx.fillStyle = css.getPropertyValue('--muted');
     ctx.font = '14px system-ui';
     ctx.fillText('no trajectory yet', 20, 30);
-    $('legend').innerHTML = '';
     return;
   }
   // Top view (x right, y up), same scale on both axes.
@@ -551,8 +588,7 @@ function drawTrajectory() {
     ctx.fillStyle = i ? 'rgba(59,130,246,0.35)' : 'rgba(100,116,139,0.45)';
     for (let k = 0; k < l.xyz.length; k += 3) ctx.fillRect(X(l.xyz[k]) - dot / 2, Y(l.xyz[k + 1]) - dot / 2, dot, dot);
   });
-  entries.forEach(([topic, p], i) => {
-    const color = COLORS[i % COLORS.length];
+  entries.forEach(([topic, p, color]) => {
     ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
     p.forEach((v, k) => k ? ctx.lineTo(X(v[1]), Y(v[2])) : ctx.moveTo(X(v[1]), Y(v[2])));
     ctx.stroke();

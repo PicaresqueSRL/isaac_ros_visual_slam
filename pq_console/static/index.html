@@ -90,7 +90,8 @@
               <button id="view-3d" class="small">3D</button><button id="view-top" class="small secondary">Top</button>
             </span>
             <label class="small-text"><input type="checkbox" id="view-follow" checked> follow</label>
-            <label class="small-text"><input type="checkbox" id="view-landmarks" checked> landmarks</label>
+            <label class="small-text" title="guarded / odometry: landmarks tracked by the odometry, in the frame of that trajectory; SLAM map: map of cuVSLAM (map frame)">landmarks
+              <select id="view-landmarks" class="small"><option value="guarded">guarded</option><option value="odometry">odometry</option><option value="map">SLAM map</option><option value="none">none</option></select></label>
             <button id="view-fit" class="small secondary">Fit</button>
             <button id="slam-reset" class="small secondary" title="Draw the SLAM again from the data of the console">Reload</button>
             <button id="slam-full" class="small secondary" title="Full screen (Esc to exit)">⛶ full screen</button>
