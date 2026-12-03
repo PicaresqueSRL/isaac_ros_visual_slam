@@ -457,6 +457,10 @@ void VisualSlamNode::CreateInterfaces()
   // Visualizators for map and "loop closure"
   vis_landmarks_pub_ =
     create_publisher<PointCloud2Type>("visual_slam/vis/landmarks_cloud", default_qos);
+  vis_odometry_landmarks_pub_ =
+    create_publisher<PointCloud2Type>("visual_slam/vis/odometry_landmarks_cloud", default_qos);
+  vis_guarded_landmarks_pub_ =
+    create_publisher<PointCloud2Type>("visual_slam/vis/guarded_landmarks_cloud", default_qos);
   vis_loop_closure_pub_ =
     create_publisher<PointCloud2Type>("visual_slam/vis/loop_closure_cloud", default_qos);
   vis_posegraph_nodes_pub_ =
@@ -524,6 +528,8 @@ void VisualSlamNode::DestroyInterfaces()
   vis_vo_velocity_pub_.reset();
   vis_slam_odometry_pub_.reset();
   vis_landmarks_pub_.reset();
+  vis_odometry_landmarks_pub_.reset();
+  vis_guarded_landmarks_pub_.reset();
   vis_loop_closure_pub_.reset();
   vis_posegraph_nodes_pub_.reset();
   vis_posegraph_edges_pub_.reset();

@@ -226,6 +226,7 @@ ament_auto_add_library(
   src/impl/cuvslam_compat.cpp
   src/impl/cuvslam_ros_conversion.cpp
   src/impl/image_stats.cpp
+  src/impl/landmark_map.cpp
   src/impl/landmarks_vis_helper.cpp
   src/impl/latency_emulator.cpp
   src/impl/localizer_vis_helper.cpp
@@ -332,6 +333,8 @@ if(BUILD_TESTING)
   target_link_libraries(${PROJECT_NAME}_test_odometry_selector odometry_selector)
   ament_add_gtest(${PROJECT_NAME}_test_tracking_health test/test_tracking_health.cpp)
   target_link_libraries(${PROJECT_NAME}_test_tracking_health visual_slam_node)
+  ament_add_gtest(${PROJECT_NAME}_test_landmark_map test/test_landmark_map.cpp)
+  target_link_libraries(${PROJECT_NAME}_test_landmark_map visual_slam_node)
   ament_add_gtest(${PROJECT_NAME}_test_virtual_camera test/test_virtual_camera.cpp)
   target_link_libraries(${PROJECT_NAME}_test_virtual_camera visual_slam_node)
   ament_add_gtest(${PROJECT_NAME}_test_motion_compensation test/test_motion_compensation.cpp)

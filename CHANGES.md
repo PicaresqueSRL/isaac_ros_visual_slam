@@ -414,6 +414,12 @@ This file records every change made to it. Update it with each change.
   default on): one image for the cameras, the recordings and the SLAM.
 - `tools/record_slam.sh`: profile `dual` (both VIO with the selector, real time).
 - `README.md` rewritten for this project (it was the Isaac ROS one).
+- Landmarks of the odometry over the run, `visual_slam/vis/odometry_landmarks_cloud`, and the
+  same in the frame of the guarded odometry, `visual_slam/vis/guarded_landmarks_cloud` (only the
+  frames the health check accepted, placed with the guarded pose of the frame), with
+  `enable_landmarks_view`, once per second (`impl/landmark_map`): the tracked landmarks with
+  their last position, the ones no longer tracked (3 s) in a 5 cm grid kept for the whole run. `GetLastLandmarks()` gives
+  the landmarks in the rig frame of the frame, not in the world frame its API documents.
 - Web console: `BROWSE` in `pq.conf` (default home, `/media`, `/mnt`) sets the folders its
   Bags page can browse, read only.
 

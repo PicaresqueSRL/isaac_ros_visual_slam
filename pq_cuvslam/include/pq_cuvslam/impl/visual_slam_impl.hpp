@@ -20,6 +20,7 @@
 
 #include <cuda_runtime.h>
 
+#include <chrono>
 #include <list>
 #include <map>
 #include <memory>
@@ -43,6 +44,7 @@
 #include "pq_cuvslam/impl/image_stats.hpp"
 #include "pq_cuvslam/impl/tracking_health.hpp"
 #include "pq_cuvslam/impl/virtual_camera.hpp"
+#include "pq_cuvslam/impl/landmark_map.hpp"
 #include "pq_cuvslam/impl/landmarks_vis_helper.hpp"
 #include "pq_cuvslam/impl/latency_emulator.hpp"
 #include "pq_cuvslam/impl/limited_vector.hpp"
@@ -196,6 +198,16 @@ struct VisualSlamNode::VisualSlamImpl
   int64_t health_last_stamp_ns = 0;
   HealthState health_last_state = HealthState::OK;
   int health_rejected_run = 0;
+
+  // Landmarks of the odometry over the run (enable_landmarks_view), in the frame of the odometry
+  // and of the guarded odometry; published at most once per second.
+  LandmarkMap odometry_landmarks;
+  LandmarkMap guarded_landmarks;
+  std::chrono::steady_clock::time_point landmarks_published;
+  void UpdateLandmarkMaps(
+    const std::vector<std::pair<uint64_t, tf2::Vector3>> & landmarks,
+    const std::optional<tf2::Transform> & odom_pose, const HealthOutput & health_out,
+    const rclcpp::Time & stamp);
 
   // Rig of the trackers, kept for the reset (ResetTracker).
   std::optional<cuvslam::Rig> tracker_rig;
